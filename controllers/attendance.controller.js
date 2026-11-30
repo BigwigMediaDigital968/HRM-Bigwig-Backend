@@ -664,9 +664,15 @@ exports.getMonthlySummaryAdmin = async (req, res) => {
     const start = new Date(year, mon - 1, 1);
     const end = new Date(year, mon, 1);
 
+    // Only active employees should appear in the summary
+    const activeIds = await EmployeeModel.find({
+      isActive: { $ne: false },
+    }).distinct("_id");
+
     // Fetch all attendance records for the month, with full employee profile
     const records = await Attendance.find({
       date: { $gte: start, $lt: end },
+      employee: { $in: activeIds },
     }).populate("employee");
 
     // Aggregate per employee
@@ -721,7 +727,7 @@ exports.getMonthlySummaryAdmin = async (req, res) => {
 
     // Sort by employeeId for consistent output
     summary.sort((a, b) =>
-      (a.employeeId ?? "").localeCompare(b.employeeId ?? ""),
+      (a.employee?.employeeId ?? "").localeCompare(b.employee?.employeeId ?? ""),
     );
 
     return res.json({
@@ -809,7 +815,19 @@ exports.previewAttendance = async (req, res) => {
           .status(404)
           .json({ success: false, message: "Employee not found" });
       }
+      if (emp.isActive === false) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Employee is inactive" });
+      }
       attendanceQuery.employee = emp._id;
+    } else {
+      // Only active employees should appear in the report
+      attendanceQuery.employee = {
+        $in: await EmployeeModel.find({ isActive: { $ne: false } }).distinct(
+          "_id",
+        ),
+      };
     }
 
     // ── 2. Fetch attendance records (only PRESENT records exist in DB) ────────
