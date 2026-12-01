@@ -10,7 +10,7 @@ exports.login = async (req, res) => {
     /* --------------------------------------------------
        HARD-CODED ADMIN LOGIN (DEV ONLY)
     -------------------------------------------------- */
-    if (employeeId === "ADMIN001" && password === "bigwig@2026") {
+    if (employeeId === "ADMIN001" && password === "Admin@1a2b") {
       const token = generateToken({
         id: "ADMIN_ID",
         role: "ADMIN",
