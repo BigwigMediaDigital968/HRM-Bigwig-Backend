@@ -16,6 +16,7 @@ app.use(
     origin: [
       "http://localhost:3000",
       "https://admin.bigwigmediadigital.com",
+      "https://hrm-bigwig-frontend.vercel.app"
     ],
     credentials: true,
   })
@@ -34,4 +35,3 @@ app.get("/", (req, res) => {
   res.send("Server is Live");
 });
 
-module.exports = app;
