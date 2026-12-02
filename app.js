@@ -35,3 +35,5 @@ app.get("/", (req, res) => {
   res.send("Server is Live");
 });
 
+module.exports = app;
+
