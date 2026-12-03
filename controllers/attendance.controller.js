@@ -242,10 +242,18 @@ exports.getAllAttendanceAdmin = async (req, res) => {
     if (earlyCheckoutOnly === "true") filter.isEarlyCheckout = true;
 
     let attendanceQuery = Attendance.find(filter)
-      .populate("employee", "employeeId email role")
-      .sort({ createdAt: -1 });
+      .populate({
+        path: "employee",
+        select: "employeeId email role",
+        populate: { path: "details", select: "name employee" },
+      })
+      .sort({ createdAt: -1 })
+      .lean();
 
-    const records = await attendanceQuery;
+    const records = (await attendanceQuery).map((r) => ({
+      ...r,
+      employeeName: r.employee?.details?.name || null,
+    }));
 
     let filteredRecords = records;
 
@@ -320,7 +328,10 @@ exports.getMonthlySummaryAdmin = async (req, res) => {
     const records = await Attendance.find({
       date: { $gte: start, $lt: end },
       employee: { $in: activeIds },
-    }).populate("employee");
+    }).populate({
+      path: "employee",
+      populate: { path: "details", select: "name employee" },
+    }).lean();
 
     // Aggregate per employee
     const summaryMap = {};
@@ -347,6 +358,7 @@ exports.getMonthlySummaryAdmin = async (req, res) => {
         summaryMap[empId] = {
           // Full employee profile
           employee: r.employee,
+          employeeName: r.employee.details?.name || null,
 
           // Attendance counters
           presentDays: 0,
