@@ -1,9 +1,7 @@
 const Attendance = require("../models/Attendance.model");
 const EmployeeModel = require("../models/Employee.model.js");
 const EmployeeDetails = require("../models/EmployeeDetails.model.js");
-const OfficeLocation = require("../models/OfficeLocation.model");
-const { getDistanceInMeters } = require("../utils/calcDistance.js");
-const { getDaysInMonth } = require("../utils/getDaysInMonth.js");
+const attendanceService = require("../services/attendance.service");
 const { isWorkingDay } = require("../utils/isWorkingDay");
 
 const getWorkingDaysInMonth = (year, month) => {
@@ -38,166 +36,28 @@ function getWorkingDaysBetween(start, end) {
   return count;
 }
 
-// Mark Attendance
+/* ─── Timings, check-in and checkout (logic in attendance.service) ─── */
+
+exports.getTimings = async (req, res) => {
+  res.json({ success: true, data: await attendanceService.getTimings() });
+};
+
+exports.updateTimings = async (req, res) => {
+  const data = await attendanceService.updateTimings(req.body, req.user);
+  res.json({ success: true, message: "Office timings updated", data });
+};
+
+exports.getToday = async (req, res) => {
+  res.json({ success: true, data: await attendanceService.getToday(req.user.id) });
+};
+
 exports.markAttendance = async (req, res) => {
-  try {
-    const { workMode, latitude, longitude, delayReason, date } = req.body;
-
-    if (!date) {
-      return res.status(400).json({
-        message: "Date is required",
-      });
-    }
-
-    // =========================
-    // DATE VALIDATION
-    // =========================
-
-    const attendanceDate = new Date(date);
-    attendanceDate.setUTCHours(0, 0, 0, 0);
-
-    const today = new Date();
-
-    // Check working day
-    if (!isWorkingDay(today)) {
-      return res.status(400).json({
-        message: "Today is not a working day",
-      });
-    }
-
-    // Future date check
-    if (attendanceDate > new Date()) {
-      return res.status(400).json({
-        message: "Future date attendance not allowed",
-      });
-    }
-
-    // Max 7 days old
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-
-    if (attendanceDate < sevenDaysAgo) {
-      return res.status(400).json({
-        message: "Cannot mark attendance older than 7 days",
-      });
-    }
-
-    // =========================
-    // DUPLICATE CHECK
-    // =========================
-
-    const existing = await Attendance.findOne({
-      employee: req.user.id,
-      date: attendanceDate,
-    });
-
-    if (existing) {
-      return res.status(400).json({
-        message: "Attendance already marked",
-      });
-    }
-
-    // =========================
-    // OFFICE LOCATION VALIDATION
-    // =========================
-
-    let matchedOffice = null;
-
-    if (workMode === "WFO") {
-      if (!latitude || !longitude) {
-        return res.status(400).json({
-          message: "Location is required for WFO attendance",
-        });
-      }
-
-      // Fetch all office locations
-      const officeLocations = await OfficeLocation.find();
-
-      if (!officeLocations.length) {
-        return res.status(400).json({
-          message: "No office locations configured",
-        });
-      }
-
-      // Check if user is inside any office radius
-      for (const office of officeLocations) {
-        const distance = getDistanceInMeters(
-          Number(latitude),
-          Number(longitude),
-          Number(office.latitude),
-          Number(office.longitude),
-        );
-
-        if (distance <= office.radiusInMeters) {
-          matchedOffice = office;
-          break;
-        }
-      }
-
-      // User outside office area
-      if (!matchedOffice) {
-        return res.status(403).json({
-          success: false,
-          message:
-            "You are outside the office location radius. Attendance not allowed.",
-        });
-      }
-    }
-
-    // =========================
-    // LATE MARKING LOGIC
-    // =========================
-
-    let markedLate = false;
-
-    const now = new Date();
-
-    const lateTime = new Date();
-    // 10:45 IST = 05:15 UTC
-    lateTime.setUTCHours(5, 16, 0, 0);
-
-    if (now > lateTime) {
-      markedLate = true;
-    }
-
-    // =========================
-    // CREATE ATTENDANCE
-    // =========================
-
-    const attendance = await Attendance.create({
-      employee: req.user.id,
-      date: attendanceDate,
-      checkInTime: new Date(),
-      status: "PRESENT",
-      workMode,
-
-      delayReason: markedLate ? delayReason || "" : "",
-      markedLate,
-      delayStatus: markedLate ? "PENDING" : "APPROVED",
-
-      location:
-        workMode === "WFO"
-          ? {
-              latitude,
-              longitude,
-              officeId: matchedOffice?._id,
-              officeName: matchedOffice?.name,
-            }
-          : {},
-    });
-
-    res.status(201).json({
-      success: true,
-      message: "Attendance marked successfully",
-      data: attendance,
-    });
-  } catch (err) {
-    console.error(err);
-
-    res.status(500).json({
-      message: "Server error",
-    });
-  }
+  const data = await attendanceService.checkIn(req.user.id, req.body);
+  res.status(201).json({
+    success: true,
+    message: data.markedLate ? "Checked in. Late check-in sent for approval." : "Checked in successfully",
+    data,
+  });
 };
 
 /**
@@ -353,148 +213,19 @@ exports.getMyMonthlySummary = async (req, res) => {
   }
 };
 
-// Checkout API
 exports.checkOut = async (req, res) => {
-  try {
-    const { latitude, longitude, earlyCheckoutReason } = req.body;
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-    console.log(
-      "Checkout request for employee:",
-      req.user.id,
-      "on date:",
-      today,
-    );
-
-    const attendance = await Attendance.findOne({
-      employee: req.user.id,
-      date: today,
-    });
-
-    if (!attendance) {
-      // console.log("No attendance record found for checkout:")
-      return res.status(404).json({
-        message: "No check-in found for today",
-      });
-    }
-
-    const office = await OfficeLocation.findById(attendance.location.officeId);
-
-    if (attendance.checkOutTime) {
-      return res.status(400).json({
-        message: "Already checked out",
-      });
-    }
-
-    if (attendance.workMode === "WFO") {
-      if (!latitude || !longitude) {
-        return res.status(400).json({
-          message: "Location is required for checkout",
-        });
-      }
-
-      const officeLocations = await OfficeLocation.find();
-
-      if (!officeLocations.length) {
-        return res.status(400).json({
-          message: "No office locations configured",
-        });
-      }
-
-      let insideOffice = false;
-
-      for (const office of officeLocations) {
-        const distance = getDistanceInMeters(
-          Number(latitude),
-          Number(longitude),
-          Number(office.latitude),
-          Number(office.longitude),
-        );
-
-        if (distance <= office.radiusInMeters) {
-          insideOffice = true;
-          break;
-        }
-      }
-
-      if (!insideOffice) {
-        return res.status(403).json({
-          success: false,
-          message:
-            "You are outside the office location radius. Checkout not allowed.",
-        });
-      }
-    }
-
-    const checkOutTime = new Date();
-
-    // Calculate working hours in minutes
-    const checkInTime = new Date(attendance.checkInTime);
-    const workingMinutes = Math.round(
-      (checkOutTime - checkInTime) / 60000
-    );
-
-    // Minimum required working hours: 8 hours 30 minutes = 510 minutes
-    const MIN_WORKING_MINUTES = 510; // 8h 30m
-
-    // Check if it's early checkout (less than 8h 30m)
-    const isEarlyCheckout = workingMinutes < MIN_WORKING_MINUTES;
-
-    if (isEarlyCheckout) {
-      // Early checkout - reason is required
-      if (!earlyCheckoutReason || earlyCheckoutReason.trim() === "") {
-        return res.status(400).json({
-          success: false,
-          message: "Reason is required for early checkout (less than 8 hours 30 minutes worked)",
-          isEarlyCheckout: true,
-          workingMinutes,
-          requiredMinutes: MIN_WORKING_MINUTES,
-        });
-      }
-
-      // Store early checkout data with PENDING status (needs admin approval)
-      attendance.checkOutTime = checkOutTime;
-      attendance.workingHours = workingMinutes;
-      attendance.isEarlyCheckout = true;
-      attendance.earlyCheckoutReason = earlyCheckoutReason.trim();
-      attendance.earlyCheckoutStatus = "PENDING";
-
-      await attendance.save();
-
-      return res.json({
-        success: true,
-        message: "Early checkout submitted. Pending admin approval.",
-        isEarlyCheckout: true,
-        earlyCheckoutStatus: "PENDING",
-        workingHours: {
-          minutes: workingMinutes,
-          formatted: `${Math.floor(workingMinutes / 60)}h ${workingMinutes % 60}m`,
-        },
-        requiredHours: "8h 30m",
-        data: attendance,
-      });
-    } else {
-      // Normal checkout - working hours >= 8h 30m, no reason needed
-      attendance.checkOutTime = checkOutTime;
-      attendance.workingHours = workingMinutes;
-      attendance.isEarlyCheckout = false;
-      attendance.earlyCheckoutStatus = "NOT_APPLICABLE";
-
-      await attendance.save();
-
-      return res.json({
-        success: true,
-        message: "Checked out successfully",
-        workingHours: {
-          minutes: workingMinutes,
-          formatted: `${Math.floor(workingMinutes / 60)}h ${workingMinutes % 60}m`,
-        },
-        data: attendance,
-      });
-    }
-  } catch (error) {
-    res.status(500).json({ message: "Server error" });
-  }
+  const result = await attendanceService.checkOut(req.user.id, req.body);
+  res.json({
+    success: true,
+    message: result.isEarlyCheckout
+      ? "Early checkout submitted. Pending admin approval."
+      : "Checked out successfully",
+    isEarlyCheckout: result.isEarlyCheckout,
+    earlyCheckoutStatus: result.record.earlyCheckoutStatus,
+    workingHours: result.workingHours,
+    requiredHours: result.requiredHours,
+    data: result.record,
+  });
 };
 
 /**
@@ -536,105 +267,21 @@ exports.getAllAttendanceAdmin = async (req, res) => {
 };
 
 /**
- * ADMIN: APPROVE / REJECT DELAY
+ * ADMIN: APPROVE / REJECT LATE CHECK-IN
  */
 exports.approveOrRejectDelay = async (req, res) => {
-  try {
-    if (!req.body) {
-      return res.status(400).json({ message: "Request body missing" });
-    }
-
-    const { status, remarks } = req.body;
-
-    if (!status) {
-      return res.status(400).json({ message: "Status is required" });
-    }
-
-    if (!["APPROVED", "REJECTED"].includes(status)) {
-      return res.status(400).json({ message: "Invalid status" });
-    }
-
-    const attendance = await Attendance.findById(req.params.attendanceId);
-    if (!attendance) {
-      return res.status(404).json({ message: "Attendance not found" });
-    }
-
-    if (!attendance.markedLate) {
-      return res.status(400).json({
-        message: "This attendance is not marked late",
-      });
-    }
-
-    attendance.delayStatus = status;
-    attendance.adminRemarks = remarks || "";
-    attendance.approvedBy = req.user.employeeId;
-    attendance.approvedAt = new Date();
-
-    await attendance.save();
-
-    res.json({
-      success: true,
-      message: `Delay ${status.toLowerCase()} successfully`,
-      data: attendance,
-    });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: "Server error" });
-  }
+  const { status } = req.body;
+  const data = await attendanceService.decideDelay(req.params.attendanceId, req.body, req.user);
+  res.json({ success: true, message: `Delay ${status.toLowerCase()} successfully`, data });
 };
 
 /**
  * ADMIN: APPROVE / REJECT EARLY CHECKOUT
  */
 exports.approveOrRejectEarlyCheckout = async (req, res) => {
-  try {
-    if (!req.body) {
-      return res.status(400).json({ message: "Request body missing" });
-    }
-
-    const { status, adminRemarks } = req.body;
-
-    if (!status) {
-      return res.status(400).json({ message: "Status is required" });
-    }
-
-    if (!["APPROVED", "REJECTED"].includes(status)) {
-      return res.status(400).json({ message: "Invalid status" });
-    }
-
-    const attendance = await Attendance.findById(req.params.attendanceId);
-    if (!attendance) {
-      return res.status(404).json({ message: "Attendance not found" });
-    }
-
-    if (!attendance.isEarlyCheckout) {
-      return res.status(400).json({
-        message: "This attendance does not have an early checkout request",
-      });
-    }
-
-    if (attendance.earlyCheckoutStatus === "NOT_APPLICABLE") {
-      return res.status(400).json({
-        message: "This attendance does not have an early checkout request",
-      });
-    }
-
-    attendance.earlyCheckoutStatus = status;
-    attendance.earlyCheckoutAdminRemarks = adminRemarks || ""; // Optional - can be left blank
-    attendance.approvedBy = req.user.employeeId;
-    attendance.approvedAt = new Date();
-
-    await attendance.save();
-
-    res.json({
-      success: true,
-      message: `Early checkout ${status.toLowerCase()} successfully`,
-      data: attendance,
-    });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: "Server error" });
-  }
+  const { status } = req.body;
+  const data = await attendanceService.decideEarlyCheckout(req.params.attendanceId, req.body, req.user);
+  res.json({ success: true, message: `Early checkout ${status.toLowerCase()} successfully`, data });
 };
 
 /**

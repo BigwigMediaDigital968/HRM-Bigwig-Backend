@@ -7,72 +7,40 @@ const {
   getEmployeeById,
   verifyOrRejectEmployee,
   toggleEmployeeStatus,
+  updateEmployeeAssignment,
 } = require("../controllers/admin.controller");
-const { createEmployeeSchema } = require("../validations/admin.validation");
-const { protect, adminOnly } = require("../middleware/auth.middleware");
-const { allowRoles } = require("../middleware/role.middleware");
 const { updateEmployeePassword } = require("../controllers/auth.controller");
+const {
+  createEmployeeSchema,
+  updateAssignmentSchema,
+  verifySchema,
+  setPasswordSchema,
+} = require("../validations/admin.validation");
+const validate = require("../middleware/validate.middleware");
+const { protect, adminOnly } = require("../middleware/auth.middleware");
 const departmentRoutes = require("./department.routes");
 const designationRoutes = require("./designation.routes");
-const { updateEmployeeAssignment } = require("../controllers/employee.controller");
 
-console.log("Admin routes loaded");
-router.use("/departments", protect,
-  allowRoles("ADMIN"), departmentRoutes);
-router.use("/designations", protect,
-  allowRoles("ADMIN"), designationRoutes);
+// Everything under /api/admin is admin-only
+router.use(protect, adminOnly);
 
-router.post(
-  "/create-employee",
-  protect,
-  allowRoles("ADMIN"),
-  async (req, res, next) => {
-    const { error } = createEmployeeSchema.validate(req.body);
-    if (error) {
-      return res.status(400).json({ message: error.details[0].message });
-    }
-    next();
-  },
-  createEmployee,
-);
+router.use("/departments", departmentRoutes);
+router.use("/designations", designationRoutes);
 
-// Get all employees
-router.get("/employees", protect, allowRoles("ADMIN"), getAllEmployees);
-
-// Get single employee
-router.get(
-  "/employee/:employeeId",
-  protect,
-  allowRoles("ADMIN"),
-  getEmployeeById,
-);
-
-router.put(
-  "/employee/:employeeId/verify",
-  protect,
-  adminOnly,
-  verifyOrRejectEmployee,
-);
-
-router.put(
-  "/employee/:employeeId/toggle-status",
-  protect,
-  adminOnly,
-  toggleEmployeeStatus,
-);
-
+router.post("/create-employee", validate(createEmployeeSchema), createEmployee);
+router.get("/employees", getAllEmployees);
+router.get("/employee/:employeeId", getEmployeeById);
+router.put("/employee/:employeeId/verify", validate(verifySchema), verifyOrRejectEmployee);
+router.put("/employee/:employeeId/toggle-status", toggleEmployeeStatus);
 router.put(
   "/employee/:employeeId/update-password",
-  protect,
-  adminOnly,
+  validate(setPasswordSchema),
   updateEmployeePassword,
 );
-
 router.put(
   "/employee/:employeeId/assignment",
-  protect,
-  allowRoles("ADMIN"),
-  updateEmployeeAssignment
+  validate(updateAssignmentSchema),
+  updateEmployeeAssignment,
 );
 
 module.exports = router;

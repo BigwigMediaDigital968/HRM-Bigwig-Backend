@@ -100,49 +100,6 @@ exports.getMyEmployeeDetails = async (req, res) => {
     });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ message: error.message });
-  }
-};
-
-exports.updateEmployeeAssignment = async (req, res) => {
-  try {
-    const { employeeId } = req.params;
-    console.log("Updating assignment for employee:", employeeId);
-    const {
-      role,
-      designation,
-      department,
-      reportingManager,
-    } = req.body;
-
-    const employee = await Employee.findOne({ employeeId });
-
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found",
-      });
-    }
-
-    employee.role = role ?? employee.role;
-    employee.designation = designation ?? employee.designation;
-    employee.department = department ?? employee.department;
-    employee.reportingManager =
-      reportingManager ?? employee.reportingManager;
-
-    await employee.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Employee updated successfully",
-      data: employee,
-    });
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Server Error",
-    });
+    res.status(500).json({ message: "Server error" });
   }
 };

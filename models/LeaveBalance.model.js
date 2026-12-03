@@ -1,5 +1,15 @@
 const mongoose = require("mongoose");
 
+const AdjustmentSchema = new mongoose.Schema(
+  {
+    delta: { type: Number, required: true },
+    reason: { type: String, required: true },
+    by: { type: String, required: true }, // ADMIN employeeId
+    at: { type: Date, default: Date.now },
+  },
+  { _id: false },
+);
+
 const LeaveBalanceSchema = new mongoose.Schema(
   {
     employee: {
@@ -20,6 +30,7 @@ const LeaveBalanceSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Kept for older records where approvals pushed the balance below zero.
     negativeLeaves: {
       type: Number,
       default: 0,
@@ -27,6 +38,7 @@ const LeaveBalanceSchema = new mongoose.Schema(
     lastAccruedMonth: {
       type: String, // "2026-02"
     },
+    adjustments: { type: [AdjustmentSchema], default: [] },
   },
   { timestamps: true },
 );

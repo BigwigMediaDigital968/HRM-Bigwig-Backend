@@ -1,18 +1,21 @@
 const express = require("express");
-const router = express.Router();
+const rateLimit = require("express-rate-limit");
 const { login } = require("../controllers/auth.controller");
 const { loginSchema } = require("../validations/auth.validation");
+const validate = require("../middleware/validate.middleware");
 
-router.post(
-  "/login",
-  async (req, res, next) => {
-    const { error } = loginSchema.validate(req.body);
-    if (error) {
-      return res.status(400).json({ message: error.details[0].message });
-    }
-    next();
-  },
-  login,
-);
+const router = express.Router();
+
+// 10 failed attempts per IP per 15 minutes
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { message: "Too many login attempts. Try again in 15 minutes." },
+});
+
+router.post("/login", loginLimiter, validate(loginSchema), login);
 
 module.exports = router;

@@ -2,59 +2,57 @@ const express = require("express");
 const router = express.Router();
 
 const {
+  getTimings,
+  updateTimings,
+  getToday,
   markAttendance,
+  checkOut,
   getAllAttendanceAdmin,
   approveOrRejectDelay,
   approveOrRejectEarlyCheckout,
   getMyAttendance,
   getMyMonthlySummary,
   getMonthlySummaryAdmin,
-  checkOut,
   previewAttendance,
-  exportAttendance,
 } = require("../controllers/attendance.controller.js");
 const { protect, adminOnly } = require("../middleware/auth.middleware.js");
+const validate = require("../middleware/validate.middleware");
+const {
+  checkInSchema,
+  checkOutSchema,
+  timingsSchema,
+  delayDecisionSchema,
+  earlyCheckoutDecisionSchema,
+} = require("../validations/attendance.validation");
+
+router.use(protect);
+
+// Office timings: everyone can read, admin can change
+router.get("/timings", getTimings);
+router.put("/admin/timings", adminOnly, validate(timingsSchema), updateTimings);
 
 // Employee
-router.post("/mark", protect, markAttendance);
-router.get("/my-attendance", protect, getMyAttendance);
-router.get("/my-attendance/summary", protect, getMyMonthlySummary);
-router.post("/checkout", protect, checkOut);
+router.get("/today", getToday);
+router.post("/mark", validate(checkInSchema), markAttendance);
+router.post("/checkout", validate(checkOutSchema), checkOut);
+router.get("/my-attendance", getMyAttendance);
+router.get("/my-attendance/summary", getMyMonthlySummary);
 
 // Admin
-router.get("/admin/all", protect, adminOnly, getAllAttendanceAdmin);
+router.get("/admin/all", adminOnly, getAllAttendanceAdmin);
 router.put(
   "/admin/:attendanceId/delay-action",
-  protect,
   adminOnly,
+  validate(delayDecisionSchema),
   approveOrRejectDelay,
 );
-
 router.put(
   "/admin/:attendanceId/early-checkout-action",
-  protect,
   adminOnly,
+  validate(earlyCheckoutDecisionSchema),
   approveOrRejectEarlyCheckout,
 );
-
-router.get(
-  "/admin/attnadance-summary",
-  protect,
-  adminOnly,
-  getMonthlySummaryAdmin,
-);
-
-router.get(
-  "/export/preview",
-  protect,
-  adminOnly,
-  previewAttendance
-);
- 
-/**
- * GET /api/attendance/export
- * Same query params as preview.
- * Streams an .xlsx file as a download.
- */
+router.get("/admin/attnadance-summary", adminOnly, getMonthlySummaryAdmin);
+router.get("/export/preview", adminOnly, previewAttendance);
 
 module.exports = router;
